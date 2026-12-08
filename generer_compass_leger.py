@@ -615,7 +615,7 @@ SHIM = r'''(function () {
   window.addEventListener('load', corrigerCarte);
 })();
 '''
-SHIM_SHA256 = "cb92138557bbd719086f144366747ecf23565153c42b18352cde21a8e93ea984"
+SHIM_SHA256 = "c92ad5998aade534cc37017958794bd48f6cb2050fcfb8ba5c478f3cdb2d7cd6"
 
 COL_AG = "Code Agence -  (Gest)"
 C_MARCHE = ["Libelle Marché Principal", "Libelle Marché", "Libelle Marche", "Marché", "Marche"]
