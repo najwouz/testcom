@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-generer_compass_leger.py (v3.27 : téléchargement Focus hebdo packs seulement (pas Focus EER ni QS), attrition EER par vue, TRO anciens forfaits CLIPRO, staffing des agences sur la carte réseau, Focus EER Global / agence / digital, TRO forfaits CLIPRI / CLIPRO, EER Digital, synthèse Bancassurance) — COMPASS léger : le MÊME COMPASS (même interface, mêmes écrans) en un fichier HTML autonome par DRPP.
+generer_compass_leger.py (v3.28 : date « Au … » des écrans hebdo identique à COMPASS, téléchargement Focus hebdo packs seulement (pas Focus EER ni QS), attrition EER par vue, TRO anciens forfaits CLIPRO, staffing des agences sur la carte réseau, Focus EER Global / agence / digital, TRO forfaits CLIPRI / CLIPRO, EER Digital, synthèse Bancassurance) — COMPASS léger : le MÊME COMPASS (même interface, mêmes écrans) en un fichier HTML autonome par DRPP.
 
 À placer à la racine du projet (à côté de app.py, index.html et exporter_html.py), puis :
 
@@ -467,6 +467,16 @@ SHIM = r'''(function () {
   }
   /* « Au jj/mm/aaaa » sous le badge de semaine (en-tête) */
   var RE_BADGE = /^(semaine\s*\d+\s*\d{4}|(janvier|f[ée]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[ée]cembre)\s*\d{4})$/i;
+  /* date « Au jj/mm » de la semaine affichée dans le badge (chaque écran peut avoir sa semaine : ex. Intensité S46) */
+  function dateDuBadge(txt) {
+    var m = /semaine\s*(\d+)\s*(\d{4})/i.exec(txt || '');
+    if (m && typeof M.decalSem === 'number') {
+      var w = +m[1], y = +m[2], j4 = new Date(Date.UTC(y, 0, 4)), dow = (j4.getUTCDay() + 6) % 7;
+      var d = new Date(j4.getTime() + ((w - 1) * 7 - dow + 6 + M.decalSem) * 864e5);
+      return ('0' + d.getUTCDate()).slice(-2) + '/' + ('0' + (d.getUTCMonth() + 1)).slice(-2);
+    }
+    return String(M.dateSemaine || M.dateDonnees).slice(0, 5);
+  }
   function poserDate() {
     try {
       var z = document.querySelectorAll('span,div,small,b'), badge = null;
@@ -484,7 +494,7 @@ SHIM = r'''(function () {
       if (!badge) { if (ex && ex.parentNode) ex.parentNode.removeChild(ex); return; }
       var hebdo = /^semaine/i.test(badge.txt);
       if (!hebdo) { if (ex && ex.parentNode) ex.parentNode.removeChild(ex); return; }
-      var texte = ' \u00b7 Au ' + (M.dateSemaine || M.dateDonnees);
+      var texte = ' \u00b7 Au ' + dateDuBadge(badge.txt);
       if (ex && ex.parentNode === badge.el) { if (ex.textContent !== texte) ex.textContent = texte; return; }
       if (ex && ex.parentNode) ex.parentNode.removeChild(ex);
       var d = document.createElement('span');
@@ -1232,32 +1242,88 @@ def dossier_drpp(racine, libelle, sem):
         return None, "dossier inaccessible (%s)" % e
 
 
-def date_semaine(sess, sem, annee):
-    """Date « au » de la semaine : lue dans /api/date-semaine de COMPASS, sinon dimanche de la semaine ISO."""
+_MOIS_EN = {m: i for i, m in enumerate(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], 1)}
+
+
+def _dates_dans(txt, annee):
+    """Toutes les dates lisibles dans un texte : 04/12/2026, 2026-12-04, « Fri, 04 Dec 2026 » (format Flask), 04/12."""
+    out = []
+    for j, m, y in re.findall(r"\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\b", txt):
+        out.append((int(y), int(m), int(j)))
+    for y, m, j in re.findall(r"\b(\d{4})-(\d{2})-(\d{2})", txt):
+        out.append((int(y), int(m), int(j)))
+    for j, mo, y in re.findall(r"\b(\d{1,2}) ([A-Za-z]{3}) (\d{4})\b", txt):
+        if mo.lower() in _MOIS_EN:
+            out.append((int(y), _MOIS_EN[mo.lower()], int(j)))
+    if not out:
+        for j, m in re.findall(r"(?<![\d/])(\d{1,2})/(\d{1,2})(?![\d/])", txt):
+            out.append((int(annee), int(m), int(j)))
+    res = []
+    for y, m, j in out:
+        try:
+            res.append(datetime.date(y, m, j))
+        except ValueError:
+            pass
+    return res
+
+
+def _date_de_la_reponse(d, sem, annee):
+    """Date « au » dans la réponse de /api/date-semaine : si la réponse liste plusieurs semaines, on prend celle demandée ;
+    on écarte les clés « début / du » ; parmi le reste, la date la plus tardive (fin de la semaine)."""
+    def est_sem(x):
+        try:
+            return int(float(str(x).strip().lstrip("Ss"))) == int(sem)
+        except (ValueError, TypeError):
+            return False
+    cible = d
+    if isinstance(d, dict):
+        cle_sem = next((k for k in d if est_sem(k)), None)          # { "48": {...}, "49": {...} }
+        if cle_sem is not None:
+            cible = d[cle_sem]
+    if isinstance(d, list):
+        for x in d:
+            if isinstance(x, dict) and any(("sem" in str(k).lower()) and est_sem(v) for k, v in x.items()):
+                cible = x
+                break
+    paires = []
+    def parcourir(o, cle=""):
+        if isinstance(o, dict):
+            for k, v in o.items():
+                parcourir(v, str(k))
+        elif isinstance(o, list):
+            for v in o:
+                parcourir(v, cle)
+        elif o is not None:
+            paires.append((cle.lower(), str(o)))
+    parcourir(cible)
+    garder = [(k, v) for k, v in paires if not re.search(r"debut|début|^du$|_du$|start|lundi", k)] or paires
+    dates = [x for _, v in garder for x in _dates_dans(v, annee)]
+    return max(dates) if dates else None
+
+
+def date_semaine(sess, sem, annee, forcee=None):
+    """Date « au » de la semaine, la MÊME que celle affichée par COMPASS : lue dans /api/date-semaine (appelée comme le
+    fait l'écran), sinon estimée (vendredi suivant la semaine ISO, comme COMPASS : S48 2026 -> 04/12)."""
+    if forcee:
+        log("      date de la semaine imposée : %s" % forcee)
+        return forcee
     if sess is not None:
-        for params in ({"semaine": sem, "annee": annee}, {"semaine": sem}, {}):
+        for params in ({"semaine": sem}, {"semaine": sem, "annee": annee}, {}):
             try:
                 d = sess.json("/api/date-semaine", params)
             except Exception:
                 d = None
             if d is None:
                 continue
-            txt = json.dumps(d, ensure_ascii=False)
-            trouvees = re.findall(r"\b(\d{2})/(\d{2})/(\d{4})\b", txt)
-            if trouvees:
-                j, m, y = trouvees[-1]
-                log("      date de la semaine (COMPASS) : %s/%s/%s" % (j, m, y))
-                return "%s/%s/%s" % (j, m, y)
-            iso = re.findall(r"\b(\d{4})-(\d{2})-(\d{2})\b", txt)
-            if iso:
-                y, m, j = iso[-1]
-                log("      date de la semaine (COMPASS) : %s/%s/%s" % (j, m, y))
-                return "%s/%s/%s" % (j, m, y)
-            log("      /api/date-semaine : format non reconnu : %s" % txt[:150])
+            dt = _date_de_la_reponse(d, sem, annee)
+            if dt is not None:
+                log("      date de la semaine (COMPASS, S%s) : %s" % (sem, dt.strftime("%d/%m/%Y")))
+                return dt.strftime("%d/%m/%Y")
+            log("      /api/date-semaine %s : format non reconnu : %s" % (params, json.dumps(d, ensure_ascii=False, default=str)[:200]))
     try:
-        dim = datetime.date.fromisocalendar(int(annee), int(sem), 7)
-        log("      date de la semaine estimée (dimanche S%s) : %s" % (sem, dim.strftime("%d/%m/%Y")))
-        return dim.strftime("%d/%m/%Y")
+        dt = datetime.date.fromisocalendar(int(annee), int(sem), 7) + datetime.timedelta(days=5)
+        log("      date de la semaine estimée (S%s) : %s  (pour l'imposer : --date-semaine JJ/MM/AAAA)" % (sem, dt.strftime("%d/%m/%Y")))
+        return dt.strftime("%d/%m/%Y")
     except Exception:
         return ""
 
@@ -1751,6 +1817,7 @@ def main():
     ap.add_argument("--sans-gestionnaires", action="store_true", help="ne pas inclure le filtre Gestionnaire (fichier plus léger et génération plus rapide)")
     ap.add_argument("--exclure", nargs="*", default=[], help="mots à exclure des endpoints des autres écrans (ex. --exclure carte multiperf)")
     ap.add_argument("--annee", type=int, default=datetime.date.today().year, help="année N (défaut : année en cours)")
+    ap.add_argument("--date-semaine", dest="date_semaine", default=None, metavar="JJ/MM/AAAA", help="impose la date « Au … » des écrans hebdo")
     a = ap.parse_args()
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -1877,7 +1944,12 @@ def main():
             gz = gestionnaires_du_perimetre(ds, niveau, valeur, [m for m in (data.get("mk") or []) if isinstance(m, str)], a.sortie)
             if gz:
                 data["gest"] = gz
-        data["meta"]["dateSemaine"] = date_semaine(sess if sessions else None, data["meta"]["semaine"], a.annee)
+        data["meta"]["dateSemaine"] = date_semaine(sess if sessions else None, data["meta"]["semaine"], a.annee, a.date_semaine)
+        try:                                   # écart entre la date COMPASS et le dimanche ISO : sert aux autres semaines (ex. Intensité S46)
+            j, mo, y = (int(x) for x in data["meta"]["dateSemaine"].split("/"))
+            data["meta"]["decalSem"] = (datetime.date(y, mo, j) - datetime.date.fromisocalendar(int(a.annee), int(data["meta"]["semaine"]), 7)).days
+        except Exception:
+            data["meta"]["decalSem"] = 5
         dest, nom = a.sortie, None
         if niveau == "drpp" and a.deposer_drpp and not a.local:
             d, pb = dossier_drpp(a.racine, valeur, data["meta"]["semaine"])
