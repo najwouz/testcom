@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-generer_compass_leger.py (v3.28 : date « Au … » des écrans hebdo identique à COMPASS, téléchargement Focus hebdo packs seulement (pas Focus EER ni QS), attrition EER par vue, TRO anciens forfaits CLIPRO, staffing des agences sur la carte réseau, Focus EER Global / agence / digital, TRO forfaits CLIPRI / CLIPRO, EER Digital, synthèse Bancassurance) — COMPASS léger : le MÊME COMPASS (même interface, mêmes écrans) en un fichier HTML autonome par DRPP.
+generer_compass_leger.py (v3.29 : reprend toutes les nouveautés installées dans COMPASS : stories des nouveautés et des TRO (icône en bas à droite), rapport de performance avec classements UC / agence, carte TRO forfait CLIPRO, bouton « Zoom forfaits » ; les téléchargements de données détaillées et la photo de profil restent réservés à COMPASS en ligne ; fichier banque : --national ; v3.28 : date « Au … » des écrans hebdo identique à COMPASS, téléchargement Focus hebdo packs seulement (pas Focus EER ni QS), attrition EER par vue, TRO anciens forfaits CLIPRO, staffing des agences sur la carte réseau, Focus EER Global / agence / digital, TRO forfaits CLIPRI / CLIPRO, EER Digital, synthèse Bancassurance) — COMPASS léger : le MÊME COMPASS (même interface, mêmes écrans) en un fichier HTML autonome par DRPP.
 
 À placer à la racine du projet (à côté de app.py, index.html et exporter_html.py), puis :
 
